@@ -2,12 +2,12 @@ package com.shubham.downmonitor.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val BackgroundDark  = Color(0xFF0A0A0A)
-val SurfaceDark     = Color(0xFF111111)
-val SurfaceVariant  = Color(0xFF1A1A1A)
+val BackgroundDark  = Color(0xFF121212)
+val SurfaceDark     = Color(0xFF1E1E1E)
+val SurfaceVariant  = Color(0xFF2C2C2C)
 
 val TextPrimary     = Color(0xFFFFFFFF)
-val TextSecondary   = Color(0xFF555555)
+val TextSecondary   = Color(0xFFAAAAAA)
 
 val StatusGreen     = Color(0xFF00FF88)
 val StatusYellow    = Color(0xFFFFD600)

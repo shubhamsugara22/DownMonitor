@@ -16,6 +16,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import coil.compose.AsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,8 +103,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
                                 color = when {
-                                    allGood  -> Color(0xFFE8F5E9)
-                                    hasIssues -> Color(0xFFFFF3E0)
+                                    allGood  -> Color(0xFF1B3B22)
+                                    hasIssues -> Color(0xFF4A321A)
                                     else     -> MaterialTheme.colorScheme.surfaceVariant
                                 }
                             ) {
@@ -109,7 +116,12 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     },
                                     modifier = Modifier.padding(14.dp),
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 14.sp
+                                    fontSize = 14.sp,
+                                    color = when {
+                                        allGood   -> Color(0xFF00FF88)
+                                        hasIssues -> Color(0xFFFF9F00)
+                                        else      -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -128,6 +140,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
 @Composable
 fun ServiceCard(serviceStatus: ServiceStatus) {
+    val context = LocalContext.current
     val indicatorColor = when (serviceStatus.indicator) {
         "none"     -> StatusGreen
         "minor"    -> StatusYellow
@@ -146,8 +159,14 @@ fun ServiceCard(serviceStatus: ServiceStatus) {
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(serviceStatus.service.baseUrl))
+                context.startActivity(intent)
+            },
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
@@ -158,21 +177,14 @@ fun ServiceCard(serviceStatus: ServiceStatus) {
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Service Icon Placeholder using name initial
-            Surface(
-                modifier = Modifier.size(40.dp),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = serviceStatus.service.name.take(1),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            // Service Icon via Coil
+            AsyncImage(
+                model = serviceStatus.service.iconUrl,
+                contentDescription = serviceStatus.service.name,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            )
 
             Spacer(modifier = Modifier.width(14.dp))
 
@@ -181,7 +193,8 @@ fun ServiceCard(serviceStatus: ServiceStatus) {
                 Text(
                     text = serviceStatus.service.name,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = serviceStatus.description,
