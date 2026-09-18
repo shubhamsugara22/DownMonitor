@@ -1,6 +1,7 @@
 // ui/home/HomeScreen.kt
 package com.shubham.downmonitor.ui.home
 
+import com.shubham.downmonitor.ui.theme.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -128,12 +129,11 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 @Composable
 fun ServiceCard(serviceStatus: ServiceStatus) {
     val indicatorColor = when (serviceStatus.indicator) {
-        "none"     -> Color(0xFF2E7D32) // green
-        "minor"    -> Color(0xFFF9A825) // amber
-        "major"    -> Color(0xFFE65100) // orange
-        "critical" -> Color(0xFFC62828) // red
-        "error"    -> Color(0xFF9E9E9E) // grey
-        else       -> Color(0xFF9E9E9E) // loading/grey
+        "none"     -> StatusGreen
+        "minor"    -> StatusYellow
+        "major"    -> StatusOrange
+        "critical" -> StatusRed
+        else       -> StatusGray
     }
 
     val statusLabel = when (serviceStatus.indicator) {
@@ -158,12 +158,21 @@ fun ServiceCard(serviceStatus: ServiceStatus) {
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Emoji logo
-            Text(
-                text = serviceStatus.service.logoEmoji,
-                fontSize = 28.sp,
-                modifier = Modifier.size(40.dp)
-            )
+            // Service Icon Placeholder using name initial
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = serviceStatus.service.name.take(1),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.width(14.dp))
 

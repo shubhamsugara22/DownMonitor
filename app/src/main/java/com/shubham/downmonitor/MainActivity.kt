@@ -1,6 +1,6 @@
 // MainActivity.kt
 package com.shubham.downmonitor
-
+import com.shubham.downmonitor.ui.theme.DownMonitorTheme
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,8 +14,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Surface {
+            DownMonitorTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     HomeScreen()
                 }
             }
