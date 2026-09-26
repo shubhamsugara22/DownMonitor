@@ -8,6 +8,7 @@ import com.shubham.downmonitor.data.DEFAULT_SERVICES
 import com.shubham.downmonitor.data.MonitoredService
 import com.shubham.downmonitor.data.NotificationPreferences
 import com.shubham.downmonitor.data.remote.Incident
+import com.shubham.downmonitor.data.remote.PagerDutyApi
 import com.shubham.downmonitor.data.remote.ScheduledMaintenance
 import com.shubham.downmonitor.data.remote.ServiceComponent
 import com.shubham.downmonitor.data.remote.StatusApi
@@ -64,11 +65,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     async {
                         val old = previous.firstOrNull { it.service.id == service.id }
                         try {
-                            val response = withContext(Dispatchers.IO) { buildApi(service.baseUrl).getStatus() }
+                            val (indicator, description) = if (service.usesPagerDutyApi) {
+                                val impacted = withContext(Dispatchers.IO) {
+                                    buildPagerDutyApi(service.baseUrl).getImpactedServices().impacted_services
+                                }
+                                if (impacted.isEmpty()) "none" to "All Systems Operational"
+                                else "minor" to "${impacted.size} service(s) impacted"
+                            } else {
+                                val response = withContext(Dispatchers.IO) { buildApi(service.baseUrl).getStatus() }
+                                response.status.indicator to response.status.description
+                            }
                             ServiceStatus(
                                 service = service,
-                                indicator = response.status.indicator,
-                                description = response.status.description,
+                                indicator = indicator,
+                                description = description,
                                 isExpanded = old?.isExpanded ?: false,
                                 detailsLoaded = old?.detailsLoaded ?: false,
                                 recentIncidents = old?.recentIncidents.orEmpty(),
@@ -137,27 +147,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun fetchServiceDetails(service: MonitoredService) {
         updateService(service.id) { it.copy(detailsLoading = true) }
         viewModelScope.launch {
-            val (incidents, components, maintenances) = coroutineScope {
-                val api = buildApi(service.baseUrl)
-                val incidentsTask = async {
-                    runCatching { withContext(Dispatchers.IO) { api.getIncidents().incidents.take(5) } }
-                        .getOrDefault(emptyList())
-                }
-                val componentsTask = async {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            api.getComponents().components.filter { it.status != "operational" }
-                        }
-                    }.getOrDefault(emptyList())
-                }
-                val maintenancesTask = async {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            api.getScheduledMaintenances().scheduledMaintenances.take(5)
-                        }
-                    }.getOrDefault(emptyList())
-                }
-                Triple(incidentsTask.await(), componentsTask.await(), maintenancesTask.await())
+            val (incidents, components, maintenances) = if (service.usesPagerDutyApi) {
+                fetchPagerDutyDetails(service)
+            } else {
+                fetchStatuspageDetails(service)
             }
             updateService(service.id) {
                 it.copy(
@@ -169,6 +162,64 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    private suspend fun fetchStatuspageDetails(
+        service: MonitoredService
+    ): Triple<List<Incident>, List<ServiceComponent>, List<ScheduledMaintenance>> = coroutineScope {
+        val api = buildApi(service.baseUrl)
+        val incidentsTask = async {
+            runCatching { withContext(Dispatchers.IO) { api.getIncidents().incidents.take(5) } }
+                .getOrDefault(emptyList())
+        }
+        val componentsTask = async {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    api.getComponents().components.filter { it.status != "operational" }
+                }
+            }.getOrDefault(emptyList())
+        }
+        val maintenancesTask = async {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    api.getScheduledMaintenances().scheduledMaintenances.take(5)
+                }
+            }.getOrDefault(emptyList())
+        }
+        Triple(incidentsTask.await(), componentsTask.await(), maintenancesTask.await())
+    }
+
+    private suspend fun fetchPagerDutyDetails(
+        service: MonitoredService
+    ): Triple<List<Incident>, List<ServiceComponent>, List<ScheduledMaintenance>> = coroutineScope {
+        val api = buildPagerDutyApi(service.baseUrl)
+        val incidentsTask = async {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    api.getPosts().posts.take(5).map {
+                        Incident(
+                            id = it.id,
+                            name = it.title,
+                            status = it.status,
+                            impact = it.impact,
+                            shortlink = service.baseUrl,
+                            createdAt = it.starts_at,
+                            updatedAt = it.updated_at
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        val componentsTask = async {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    api.getImpactedServices().impacted_services.map {
+                        ServiceComponent(id = it.id, name = it.name, status = it.status)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        Triple(incidentsTask.await(), componentsTask.await(), emptyList())
     }
 
     private fun updateService(serviceId: String, update: (ServiceStatus) -> ServiceStatus) {
@@ -184,5 +235,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(StatusApi::class.java)
+    }
+
+    private fun buildPagerDutyApi(baseUrl: String): PagerDutyApi {
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(PagerDutyApi::class.java)
     }
 }

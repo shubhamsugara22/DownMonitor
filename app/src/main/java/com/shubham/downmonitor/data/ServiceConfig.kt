@@ -5,7 +5,9 @@ data class MonitoredService(
     val name: String,
     val baseUrl: String,
     val iconUrl: String,
-    val websiteUrl: String
+    val websiteUrl: String,
+    // PagerDuty's status page is a custom app, not the standard Statuspage.io API.
+    val usesPagerDutyApi: Boolean = false
 )
 
 val DEFAULT_SERVICES = listOf(
@@ -63,6 +65,7 @@ val DEFAULT_SERVICES = listOf(
         name    = "PagerDuty",
         baseUrl = "https://status.pagerduty.com/",
         iconUrl = "https://www.google.com/s2/favicons?sz=128&domain=pagerduty.com",
-        websiteUrl = "https://pagerduty.com/"
+        websiteUrl = "https://pagerduty.com/",
+        usesPagerDutyApi = true
     )
 )

@@ -18,6 +18,7 @@ import com.shubham.downmonitor.R
 import com.shubham.downmonitor.data.DEFAULT_SERVICES
 import com.shubham.downmonitor.data.NotificationPreferences
 import com.shubham.downmonitor.data.StatusSnapshotStore
+import com.shubham.downmonitor.data.remote.PagerDutyApi
 import com.shubham.downmonitor.data.remote.StatusApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -37,23 +38,35 @@ class StatusCheckWorker(context: Context, workerParameters: WorkerParameters) :
             DEFAULT_SERVICES.map { service ->
                 async {
                     try {
-                        val response = withContext(Dispatchers.IO) {
-                            Retrofit.Builder()
-                                .baseUrl(service.baseUrl)
-                                .addConverterFactory(GsonConverterFactory.create())
-                                .build()
-                                .create(StatusApi::class.java)
-                                .getStatus()
+                        val current = withContext(Dispatchers.IO) {
+                            if (service.usesPagerDutyApi) {
+                                val impacted = Retrofit.Builder()
+                                    .baseUrl(service.baseUrl)
+                                    .addConverterFactory(GsonConverterFactory.create())
+                                    .build()
+                                    .create(PagerDutyApi::class.java)
+                                    .getImpactedServices()
+                                    .impacted_services
+                                if (impacted.isEmpty()) "none" else "minor"
+                            } else {
+                                Retrofit.Builder()
+                                    .baseUrl(service.baseUrl)
+                                    .addConverterFactory(GsonConverterFactory.create())
+                                    .build()
+                                    .create(StatusApi::class.java)
+                                    .getStatus()
+                                    .status.indicator
+                            }
                         }
-                        val current = response.status.indicator
                         val previous = snapshots.get(service.id)
                         if (previous != null && previous != current && preferences.isEnabled(service.id)) {
+                            val description = if (current in ISSUE_STATUSES) "Issues detected" else "All Systems Operational"
                             when {
                                 previous == "none" && current in ISSUE_STATUSES -> postNotification(
-                                    service.id, "${service.name} is experiencing issues", response.status.description, false
+                                    service.id, "${service.name} is experiencing issues", description, false
                                 )
                                 previous in ISSUE_STATUSES && current == "none" -> postNotification(
-                                    service.id, "${service.name} has recovered", response.status.description, true
+                                    service.id, "${service.name} has recovered", description, true
                                 )
                             }
                         }
