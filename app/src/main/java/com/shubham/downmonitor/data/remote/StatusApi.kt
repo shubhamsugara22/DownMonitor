@@ -30,4 +30,7 @@ interface StatusApi {
 
     @GET("api/v2/components.json")
     suspend fun getComponents(): ComponentResponse
+
+    @GET("api/v2/scheduled-maintenances.json")
+    suspend fun getScheduledMaintenances(): ScheduledMaintenanceResponse
 }

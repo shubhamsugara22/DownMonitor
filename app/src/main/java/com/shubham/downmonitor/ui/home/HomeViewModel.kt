@@ -8,6 +8,7 @@ import com.shubham.downmonitor.data.DEFAULT_SERVICES
 import com.shubham.downmonitor.data.MonitoredService
 import com.shubham.downmonitor.data.NotificationPreferences
 import com.shubham.downmonitor.data.remote.Incident
+import com.shubham.downmonitor.data.remote.ScheduledMaintenance
 import com.shubham.downmonitor.data.remote.ServiceComponent
 import com.shubham.downmonitor.data.remote.StatusApi
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,9 @@ data class ServiceStatus(
     val description: String = "Checking...",
     val isExpanded: Boolean = false,
     val detailsLoading: Boolean = false,
+    val detailsLoaded: Boolean = false,
     val recentIncidents: List<Incident> = emptyList(),
+    val scheduledMaintenances: List<ScheduledMaintenance> = emptyList(),
     val affectedComponents: List<ServiceComponent> = emptyList(),
     val notificationEnabled: Boolean = false,
     val lastCheckedTime: Long = System.currentTimeMillis()
@@ -67,7 +70,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 indicator = response.status.indicator,
                                 description = response.status.description,
                                 isExpanded = old?.isExpanded ?: false,
+                                detailsLoaded = old?.detailsLoaded ?: false,
                                 recentIncidents = old?.recentIncidents.orEmpty(),
+                                scheduledMaintenances = old?.scheduledMaintenances.orEmpty(),
                                 affectedComponents = old?.affectedComponents.orEmpty(),
                                 notificationEnabled = notificationPreferences.isEnabled(service.id),
                                 lastCheckedTime = System.currentTimeMillis()
@@ -78,7 +83,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 indicator = "error",
                                 description = "Could not reach status page",
                                 isExpanded = old?.isExpanded ?: false,
+                                detailsLoaded = old?.detailsLoaded ?: false,
                                 recentIncidents = old?.recentIncidents.orEmpty(),
+                                scheduledMaintenances = old?.scheduledMaintenances.orEmpty(),
                                 affectedComponents = old?.affectedComponents.orEmpty(),
                                 notificationEnabled = notificationPreferences.isEnabled(service.id),
                                 lastCheckedTime = old?.lastCheckedTime ?: System.currentTimeMillis()
@@ -97,7 +104,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             ?.firstOrNull { it.service.id == serviceId } ?: return
         val expanding = !status.isExpanded
         updateService(serviceId) { it.copy(isExpanded = expanding) }
-        if (expanding && status.recentIncidents.isEmpty() && status.affectedComponents.isEmpty()) {
+        if (expanding && !status.detailsLoaded) {
             fetchServiceDetails(status.service)
         }
     }
@@ -122,7 +129,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun fetchServiceDetails(service: MonitoredService) {
         updateService(service.id) { it.copy(detailsLoading = true) }
         viewModelScope.launch {
-            val (incidents, components) = coroutineScope {
+            val (incidents, components, maintenances) = coroutineScope {
                 val api = buildApi(service.baseUrl)
                 val incidentsTask = async {
                     runCatching { withContext(Dispatchers.IO) { api.getIncidents().incidents.take(5) } }
@@ -135,10 +142,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }.getOrDefault(emptyList())
                 }
-                incidentsTask.await() to componentsTask.await()
+                val maintenancesTask = async {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            api.getScheduledMaintenances().scheduledMaintenances.take(5)
+                        }
+                    }.getOrDefault(emptyList())
+                }
+                Triple(incidentsTask.await(), componentsTask.await(), maintenancesTask.await())
             }
             updateService(service.id) {
-                it.copy(detailsLoading = false, recentIncidents = incidents, affectedComponents = components)
+                it.copy(
+                    detailsLoading = false,
+                    detailsLoaded = true,
+                    recentIncidents = incidents,
+                    affectedComponents = components,
+                    scheduledMaintenances = maintenances
+                )
             }
         }
     }

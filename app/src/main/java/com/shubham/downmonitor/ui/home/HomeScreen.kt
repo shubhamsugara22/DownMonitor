@@ -288,6 +288,19 @@ private fun ServiceCard(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
+                    Text("Scheduled maintenance", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (serviceStatus.scheduledMaintenances.isEmpty()) {
+                        Text("No scheduled maintenance reported", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    } else {
+                        serviceStatus.scheduledMaintenances.forEach { maintenance ->
+                            Text(
+                                "${maintenance.name} · ${maintenance.scheduledFor}",
+                                modifier = Modifier.padding(top = 5.dp),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Text("Affected components", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     if (serviceStatus.affectedComponents.isEmpty()) {
                         Text("All components operational", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
