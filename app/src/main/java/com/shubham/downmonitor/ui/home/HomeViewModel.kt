@@ -109,6 +109,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun ensureServiceDetailsLoaded(serviceId: String) {
+        val status = (_uiState.value as? HomeUiState.Success)?.services
+            ?.firstOrNull { it.service.id == serviceId } ?: return
+        if (!status.detailsLoaded && !status.detailsLoading) {
+            fetchServiceDetails(status.service)
+        }
+    }
+
     fun setNotificationsEnabled(serviceId: String, enabled: Boolean) {
         viewModelScope.launch {
             val status = (_uiState.value as? HomeUiState.Success)?.services

@@ -46,12 +46,7 @@ fun IncidentDetailScreen(
     // Fetch service details if not already loaded
     // Re-run whenever uiState or serviceId changes
     LaunchedEffect(serviceId, uiState) {
-        val currentStatus = (uiState as? HomeUiState.Success)?.services
-            ?.firstOrNull { it.service.id == serviceId }
-        if (currentStatus != null && !currentStatus.detailsLoaded && !currentStatus.detailsLoading) {
-            // Call toggleExpanded which will trigger fetchServiceDetails
-            viewModel.toggleExpanded(serviceId)
-        }
+        viewModel.ensureServiceDetailsLoaded(serviceId)
     }
     
     Scaffold(
