@@ -36,7 +36,10 @@ import com.shubham.downmonitor.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
+fun HomeScreen(
+    viewModel: HomeViewModel = viewModel(),
+    onNavigateToIncident: (serviceId: String, incidentId: String) -> Unit = { _, _ -> }
+) {
 
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -176,6 +179,9 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     } else {
                                         viewModel.setNotificationsEnabled(serviceStatus.service.id, true)
                                     }
+                                },
+                                onNavigateToIncident = { incidentId ->
+                                    onNavigateToIncident(serviceStatus.service.id, incidentId)
                                 }
                             )
                         }
@@ -190,7 +196,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 private fun ServiceCard(
     serviceStatus: ServiceStatus,
     onExpand: () -> Unit,
-    onNotificationChange: (Boolean) -> Unit
+    onNotificationChange: (Boolean) -> Unit,
+    onNavigateToIncident: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val indicatorColor = when (serviceStatus.indicator) {
@@ -256,7 +263,7 @@ private fun ServiceCard(
 
             AnimatedVisibility(visible = serviceStatus.isExpanded) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                    Divider()
+                    HorizontalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -282,8 +289,13 @@ private fun ServiceCard(
                         serviceStatus.recentIncidents.forEach { incident ->
                             Text(
                                 "${incident.impact.replaceFirstChar { it.uppercase() }} · ${incident.name}",
-                                modifier = Modifier.padding(top = 5.dp),
-                                fontSize = 12.sp
+                                modifier = Modifier
+                                    .padding(top = 5.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { onNavigateToIncident(incident.id) }
+                                    .padding(4.dp),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
