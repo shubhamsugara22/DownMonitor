@@ -1,61 +1,61 @@
-// How to get real service icons — add to app/build.gradle.kts first:
-// implementation("io.coil-kt:coil-compose:2.5.0")
-
-// data/ServiceConfig.kt — updated with real icon URLs
 package com.shubham.downmonitor.data
 
 data class MonitoredService(
+    val id: String,
     val name: String,
     val baseUrl: String,
-    val iconUrl: String      // real logo URL — Coil loads it async
+    val iconUrl: String,
+    val websiteUrl: String
 )
 
 val DEFAULT_SERVICES = listOf(
     MonitoredService(
+        id = "github",
         name    = "GitHub",
         baseUrl = "https://www.githubstatus.com/",
-        iconUrl = "https://github.githubassets.com/favicons/favicon.svg"
+        iconUrl = "https://www.google.com/s2/favicons?sz=128&domain=github.com",
+        websiteUrl = "https://github.com/"
     ),
     MonitoredService(
+        id = "cloudflare",
         name    = "Cloudflare",
         baseUrl = "https://www.cloudflarestatus.com/",
-        iconUrl = "https://www.cloudflare.com/favicon.ico"
+        iconUrl = "https://www.cloudflare.com/favicon.ico",
+        websiteUrl = "https://www.cloudflare.com/"
     ),
     MonitoredService(
+        id = "datadog",
         name    = "Datadog",
         baseUrl = "https://status.datadoghq.com/",
-        iconUrl = "https://imgix.datadoghq.com/img/favicons/favicon-32x32.png"
+        iconUrl = "https://imgix.datadoghq.com/img/favicons/favicon-32x32.png",
+        websiteUrl = "https://www.datadoghq.com/"
     ),
     MonitoredService(
+        id = "atlassian",
         name    = "Atlassian",
         baseUrl = "https://jira-software.status.atlassian.com/",
-        iconUrl = "https://wac-cdn.atlassian.com/assets/img/favicons/atlassian/favicon-32x32.png"
+        iconUrl = "https://wac-cdn.atlassian.com/assets/img/favicons/atlassian/favicon-32x32.png",
+        websiteUrl = "https://www.atlassian.com/"
     ),
     MonitoredService(
+        id = "vercel",
         name    = "Vercel",
         baseUrl = "https://www.vercel-status.com/",
-        iconUrl = "https://assets.vercel.com/image/upload/front/favicon/vercel/favicon.ico"
+        iconUrl = "https://assets.vercel.com/image/upload/front/favicon/vercel/favicon.ico",
+        websiteUrl = "https://vercel.com/"
     ),
     MonitoredService(
+        id = "mongodb",
         name    = "MongoDB",
         baseUrl = "https://status.mongodb.com/",
-        iconUrl = "https://www.mongodb.com/assets/images/global/favicon.ico"
+        iconUrl = "https://www.mongodb.com/assets/images/global/favicon.ico",
+        websiteUrl = "https://www.mongodb.com/"
     ),
     MonitoredService(
+        id = "circleci",
         name    = "CircleCI",
         baseUrl = "https://status.circleci.com/",
-        iconUrl = "https://assets.circleci.com/favicon.ico"
+        iconUrl = "https://www.google.com/s2/favicons?sz=128&domain=circleci.com",
+        websiteUrl = "https://circleci.com/"
     )
 )
-
-// In HomeScreen.kt — replace the emoji Text() with this Composable:
-//
-// import coil.compose.AsyncImage
-//
-// AsyncImage(
-//     model = serviceStatus.service.iconUrl,
-//     contentDescription = serviceStatus.service.name,
-//     modifier = Modifier
-//         .size(36.dp)
-//         .clip(RoundedCornerShape(8.dp))
-// )

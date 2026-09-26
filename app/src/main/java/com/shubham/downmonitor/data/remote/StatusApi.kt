@@ -24,4 +24,10 @@ data class StatusSummary(
 interface StatusApi {
     @GET("api/v2/status.json")
     suspend fun getStatus(): StatusResponse
+
+    @GET("api/v2/incidents.json")
+    suspend fun getIncidents(): IncidentResponse
+
+    @GET("api/v2/components.json")
+    suspend fun getComponents(): ComponentResponse
 }

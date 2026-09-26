@@ -1,7 +1,15 @@
 // ui/home/HomeScreen.kt
 package com.shubham.downmonitor.ui.home
 
-import com.shubham.downmonitor.ui.theme.*
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.text.format.DateFormat
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -9,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,12 +32,32 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import coil.compose.AsyncImage
+import com.shubham.downmonitor.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    var pendingNotificationServiceId by remember { mutableStateOf<String?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val serviceId = pendingNotificationServiceId
+        pendingNotificationServiceId = null
+        if (granted && serviceId != null) {
+            viewModel.setNotificationsEnabled(serviceId, true)
+        } else if (!granted) {
+            Toast.makeText(context, "Notification permission is required for alerts", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -129,7 +158,26 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                         // Service cards
                         items(state.services) { serviceStatus ->
-                            ServiceCard(serviceStatus = serviceStatus)
+                            ServiceCard(
+                                serviceStatus = serviceStatus,
+                                onExpand = { viewModel.toggleExpanded(serviceStatus.service.id) },
+                                onNotificationChange = { enabled ->
+                                    if (!enabled) {
+                                        viewModel.setNotificationsEnabled(serviceStatus.service.id, false)
+                                    } else if (
+                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        pendingNotificationServiceId = serviceStatus.service.id
+                                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        viewModel.setNotificationsEnabled(serviceStatus.service.id, true)
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -139,7 +187,11 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 }
 
 @Composable
-fun ServiceCard(serviceStatus: ServiceStatus) {
+private fun ServiceCard(
+    serviceStatus: ServiceStatus,
+    onExpand: () -> Unit,
+    onNotificationChange: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     val indicatorColor = when (serviceStatus.indicator) {
         "none"     -> StatusGreen
@@ -159,73 +211,103 @@ fun ServiceCard(serviceStatus: ServiceStatus) {
     }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(serviceStatus.service.baseUrl))
-                context.startActivity(intent)
-            },
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Service Icon via Coil
-            AsyncImage(
-                model = serviceStatus.service.iconUrl,
-                contentDescription = serviceStatus.service.name,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            // Service name + description
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = serviceStatus.service.name,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onExpand).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(
+                    model = serviceStatus.service.iconUrl,
+                    contentDescription = serviceStatus.service.name,
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
                 )
-                Text(
-                    text = serviceStatus.description,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        serviceStatus.service.name,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        serviceStatus.description,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Surface(shape = MaterialTheme.shapes.small, color = indicatorColor.copy(alpha = 0.12f)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Surface(Modifier.size(7.dp), shape = MaterialTheme.shapes.small, color = indicatorColor) {}
+                        Text(statusLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = indicatorColor)
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            // Status badge
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = indicatorColor.copy(alpha = 0.12f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.size(7.dp),
-                        shape = MaterialTheme.shapes.small,
-                        color = indicatorColor
-                    ) {}
+            AnimatedVisibility(visible = serviceStatus.isExpanded) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                    Divider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Notify me about status changes", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                        Switch(
+                            checked = serviceStatus.notificationEnabled,
+                            onCheckedChange = onNotificationChange
+                        )
+                    }
                     Text(
-                        text = statusLabel,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = indicatorColor
+                        "Last checked ${DateFormat.getTimeFormat(context).format(java.util.Date(serviceStatus.lastCheckedTime))}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Text("Recent incidents", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (serviceStatus.detailsLoading) {
+                        CircularProgressIndicator(Modifier.padding(8.dp).size(20.dp), strokeWidth = 2.dp)
+                    } else if (serviceStatus.recentIncidents.isEmpty()) {
+                        Text("No recent incidents reported", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    } else {
+                        serviceStatus.recentIncidents.forEach { incident ->
+                            Text(
+                                "${incident.impact.replaceFirstChar { it.uppercase() }} · ${incident.name}",
+                                modifier = Modifier.padding(top = 5.dp),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Affected components", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (serviceStatus.affectedComponents.isEmpty()) {
+                        Text("All components operational", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    } else {
+                        serviceStatus.affectedComponents.forEach { component ->
+                            Text(
+                                "${component.name} · ${component.status.replace('_', ' ')}",
+                                modifier = Modifier.padding(top = 5.dp),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serviceStatus.service.baseUrl)))
+                        }) { Text("Status page") }
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serviceStatus.service.websiteUrl)))
+                        }) { Text("Website") }
+                    }
                 }
             }
         }

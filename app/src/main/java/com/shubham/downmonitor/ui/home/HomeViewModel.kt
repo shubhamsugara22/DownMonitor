@@ -1,37 +1,52 @@
 // ui/home/HomeViewModel.kt
 package com.shubham.downmonitor.ui.home
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import com.shubham.downmonitor.data.DEFAULT_SERVICES
 import com.shubham.downmonitor.data.MonitoredService
+import com.shubham.downmonitor.data.NotificationPreferences
+import com.shubham.downmonitor.data.remote.Incident
+import com.shubham.downmonitor.data.remote.ServiceComponent
 import com.shubham.downmonitor.data.remote.StatusApi
-import com.shubham.downmonitor.data.remote.StatusResponse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 
-// Represents the state of one service card on screen
 data class ServiceStatus(
     val service: MonitoredService,
-    val indicator: String = "loading",   // "loading" | "none" | "minor" | "major" | "critical" | "error"
-    val description: String = "Checking..."
+    val indicator: String = "loading",
+    val description: String = "Checking...",
+    val isExpanded: Boolean = false,
+    val detailsLoading: Boolean = false,
+    val recentIncidents: List<Incident> = emptyList(),
+    val affectedComponents: List<ServiceComponent> = emptyList(),
+    val notificationEnabled: Boolean = false,
+    val lastCheckedTime: Long = System.currentTimeMillis()
 )
 
-// Overall screen state
 sealed class HomeUiState {
     object Loading : HomeUiState()
     data class Success(val services: List<ServiceStatus>) : HomeUiState()
     data class Error(val message: String) : HomeUiState()
 }
 
-class HomeViewModel : ViewModel() {
-
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
+    private val notificationPreferences = NotificationPreferences(application)
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val messages = _messages.asSharedFlow()
 
     init {
         fetchAllStatuses()
@@ -39,31 +54,100 @@ class HomeViewModel : ViewModel() {
 
     fun fetchAllStatuses() {
         viewModelScope.launch {
-            _uiState.value = HomeUiState.Loading
-
-            // Fetch all services concurrently using async
-            val results = DEFAULT_SERVICES.map { service ->
-                async {
-                    try {
-                        val api = buildApi(service.baseUrl)
-                        val response = api.getStatus()
-                        ServiceStatus(
-                            service = service,
-                            indicator = response.status.indicator,
-                            description = response.status.description
-                        )
-                    } catch (e: Exception) {
-                        ServiceStatus(
-                            service = service,
-                            indicator = "error",
-                            description = "Could not reach status page"
-                        )
+            val previous = (_uiState.value as? HomeUiState.Success)?.services.orEmpty()
+            if (previous.isEmpty()) _uiState.value = HomeUiState.Loading
+            val results = coroutineScope {
+                DEFAULT_SERVICES.map { service ->
+                    async {
+                        val old = previous.firstOrNull { it.service.id == service.id }
+                        try {
+                            val response = withContext(Dispatchers.IO) { buildApi(service.baseUrl).getStatus() }
+                            ServiceStatus(
+                                service = service,
+                                indicator = response.status.indicator,
+                                description = response.status.description,
+                                isExpanded = old?.isExpanded ?: false,
+                                recentIncidents = old?.recentIncidents.orEmpty(),
+                                affectedComponents = old?.affectedComponents.orEmpty(),
+                                notificationEnabled = notificationPreferences.isEnabled(service.id),
+                                lastCheckedTime = System.currentTimeMillis()
+                            )
+                        } catch (_: Exception) {
+                            ServiceStatus(
+                                service = service,
+                                indicator = "error",
+                                description = "Could not reach status page",
+                                isExpanded = old?.isExpanded ?: false,
+                                recentIncidents = old?.recentIncidents.orEmpty(),
+                                affectedComponents = old?.affectedComponents.orEmpty(),
+                                notificationEnabled = notificationPreferences.isEnabled(service.id),
+                                lastCheckedTime = old?.lastCheckedTime ?: System.currentTimeMillis()
+                            )
+                        }
                     }
                 }
-            }.map { it.await() }
-
+                    .awaitAll()
+            }
             _uiState.value = HomeUiState.Success(results)
         }
+    }
+
+    fun toggleExpanded(serviceId: String) {
+        val status = (_uiState.value as? HomeUiState.Success)?.services
+            ?.firstOrNull { it.service.id == serviceId } ?: return
+        val expanding = !status.isExpanded
+        updateService(serviceId) { it.copy(isExpanded = expanding) }
+        if (expanding && status.recentIncidents.isEmpty() && status.affectedComponents.isEmpty()) {
+            fetchServiceDetails(status.service)
+        }
+    }
+
+    fun setNotificationsEnabled(serviceId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            val status = (_uiState.value as? HomeUiState.Success)?.services
+                ?.firstOrNull { it.service.id == serviceId } ?: return@launch
+            try {
+                notificationPreferences.setEnabled(serviceId, enabled)
+                updateService(serviceId) { it.copy(notificationEnabled = enabled) }
+                _messages.emit(
+                    if (enabled) "Notifications enabled for ${status.service.name}"
+                    else "Notifications disabled for ${status.service.name}"
+                )
+            } catch (_: Exception) {
+                _messages.emit("Could not save notification setting")
+            }
+        }
+    }
+
+    private fun fetchServiceDetails(service: MonitoredService) {
+        updateService(service.id) { it.copy(detailsLoading = true) }
+        viewModelScope.launch {
+            val (incidents, components) = coroutineScope {
+                val api = buildApi(service.baseUrl)
+                val incidentsTask = async {
+                    runCatching { withContext(Dispatchers.IO) { api.getIncidents().incidents.take(5) } }
+                        .getOrDefault(emptyList())
+                }
+                val componentsTask = async {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            api.getComponents().components.filter { it.status != "operational" }
+                        }
+                    }.getOrDefault(emptyList())
+                }
+                incidentsTask.await() to componentsTask.await()
+            }
+            updateService(service.id) {
+                it.copy(detailsLoading = false, recentIncidents = incidents, affectedComponents = components)
+            }
+        }
+    }
+
+    private fun updateService(serviceId: String, update: (ServiceStatus) -> ServiceStatus) {
+        val state = _uiState.value as? HomeUiState.Success ?: return
+        _uiState.value = HomeUiState.Success(state.services.map {
+            if (it.service.id == serviceId) update(it) else it
+        })
     }
 
     private fun buildApi(baseUrl: String): StatusApi {

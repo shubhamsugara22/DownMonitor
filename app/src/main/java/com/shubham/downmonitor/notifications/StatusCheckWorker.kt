@@ -1,0 +1,116 @@
+package com.shubham.downmonitor.notifications
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.shubham.downmonitor.MainActivity
+import com.shubham.downmonitor.R
+import com.shubham.downmonitor.data.DEFAULT_SERVICES
+import com.shubham.downmonitor.data.NotificationPreferences
+import com.shubham.downmonitor.data.StatusSnapshotStore
+import com.shubham.downmonitor.data.remote.StatusApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+
+class StatusCheckWorker(context: Context, workerParameters: WorkerParameters) :
+    CoroutineWorker(context, workerParameters) {
+
+    override suspend fun doWork(): Result = try {
+        val preferences = NotificationPreferences(applicationContext)
+        val snapshots = StatusSnapshotStore(applicationContext)
+        coroutineScope {
+            DEFAULT_SERVICES.map { service ->
+                async {
+                    try {
+                        val response = withContext(Dispatchers.IO) {
+                            Retrofit.Builder()
+                                .baseUrl(service.baseUrl)
+                                .addConverterFactory(GsonConverterFactory.create())
+                                .build()
+                                .create(StatusApi::class.java)
+                                .getStatus()
+                        }
+                        val current = response.status.indicator
+                        val previous = snapshots.get(service.id)
+                        if (previous != null && previous != current && preferences.isEnabled(service.id)) {
+                            when {
+                                previous == "none" && current in ISSUE_STATUSES -> postNotification(
+                                    service.id, "${service.name} is experiencing issues", response.status.description, false
+                                )
+                                previous in ISSUE_STATUSES && current == "none" -> postNotification(
+                                    service.id, "${service.name} has recovered", response.status.description, true
+                                )
+                            }
+                        }
+                        if (current in TRACKED_STATUSES) snapshots.set(service.id, current)
+                    } catch (_: Exception) {
+                        // Retain the last successful snapshot across transient network errors.
+                    }
+                }
+            }.awaitAll()
+        }
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
+    }
+
+    private fun postNotification(serviceId: String, title: String, text: String, isRecovery: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val channelId = if (isRecovery) RECOVERY_CHANNEL_ID else DOWNTIME_CHANNEL_ID
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    channelId,
+                    if (isRecovery) "Recovery Alerts" else "Downtime Alerts",
+                    if (isRecovery) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+
+        val intent = Intent(applicationContext, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            serviceId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(applicationContext, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(if (isRecovery) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+            .build()
+        NotificationManagerCompat.from(applicationContext).notify(serviceId.hashCode(), notification)
+    }
+
+    companion object {
+        const val UNIQUE_WORK_NAME = "downmonitor_status_poll"
+        private const val DOWNTIME_CHANNEL_ID = "downtime_alerts"
+        private const val RECOVERY_CHANNEL_ID = "recovery_alerts"
+        private val ISSUE_STATUSES = setOf("minor", "major", "critical")
+        private val TRACKED_STATUSES = ISSUE_STATUSES + "none"
+    }
+}
