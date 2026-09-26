@@ -57,5 +57,12 @@ val DEFAULT_SERVICES = listOf(
         baseUrl = "https://status.circleci.com/",
         iconUrl = "https://www.google.com/s2/favicons?sz=128&domain=circleci.com",
         websiteUrl = "https://circleci.com/"
+    ),
+    MonitoredService(
+        id = "pagerduty",
+        name    = "PagerDuty",
+        baseUrl = "https://status.pagerduty.com/",
+        iconUrl = "https://www.google.com/s2/favicons?sz=128&domain=pagerduty.com",
+        websiteUrl = "https://pagerduty.com/"
     )
 )
