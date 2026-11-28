@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.shubham.downmonitor.data.DEFAULT_SERVICES
 import com.shubham.downmonitor.data.MonitoredService
 import com.shubham.downmonitor.data.NotificationPreferences
+import com.shubham.downmonitor.data.remote.DatadogStatusApi
 import com.shubham.downmonitor.data.remote.Incident
 import com.shubham.downmonitor.data.remote.PagerDutyApi
 import com.shubham.downmonitor.data.remote.ScheduledMaintenance
@@ -66,7 +67,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     async {
                         val old = previous.firstOrNull { it.service.id == service.id }
                         try {
-                            val (indicator, description) = if (service.usesPagerDutyApi) {
+                            val (indicator, description) = if (service.id == "datadog") {
+                                val status = withContext(Dispatchers.IO) {
+                                    buildDatadogApi(service.baseUrl).getConfig().status()
+                                }
+                                status.indicator to status.description
+                            } else if (service.usesPagerDutyApi) {
                                 val impacted = withContext(Dispatchers.IO) {
                                     buildPagerDutyApi(service.baseUrl).getImpactedServices().impacted_services
                                 }
@@ -148,7 +154,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun fetchServiceDetails(service: MonitoredService) {
         updateService(service.id) { it.copy(detailsLoading = true) }
         viewModelScope.launch {
-            val (incidents, components, maintenances) = if (service.usesPagerDutyApi) {
+            val (incidents, components, maintenances) = if (service.id == "datadog") {
+                runCatching {
+                    val config = withContext(Dispatchers.IO) { buildDatadogApi(service.baseUrl).getConfig() }
+                    Triple(config.recentIncidents(), config.affectedComponents(), emptyList<ScheduledMaintenance>())
+                }.getOrElse { Triple(emptyList(), emptyList(), emptyList()) }
+            } else if (service.usesPagerDutyApi) {
                 fetchPagerDutyDetails(service)
             } else {
                 fetchStatuspageDetails(service)
@@ -255,6 +266,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(StatusApi::class.java)
+    }
+
+    private fun buildDatadogApi(baseUrl: String): DatadogStatusApi {
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(DatadogStatusApi::class.java)
     }
 
     private fun buildPagerDutyApi(baseUrl: String): PagerDutyApi {

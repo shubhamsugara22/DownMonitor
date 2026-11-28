@@ -18,6 +18,7 @@ import com.shubham.downmonitor.R
 import com.shubham.downmonitor.data.DEFAULT_SERVICES
 import com.shubham.downmonitor.data.NotificationPreferences
 import com.shubham.downmonitor.data.StatusSnapshotStore
+import com.shubham.downmonitor.data.remote.DatadogStatusApi
 import com.shubham.downmonitor.data.remote.PagerDutyApi
 import com.shubham.downmonitor.data.remote.StatusApi
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +58,16 @@ class StatusCheckWorker(context: Context, workerParameters: WorkerParameters) :
                 async {
                     try {
                         val current = withContext(Dispatchers.IO) {
-                            if (service.usesPagerDutyApi) {
+                            if (service.id == "datadog") {
+                                Retrofit.Builder()
+                                    .baseUrl(service.baseUrl)
+                                    .client(okHttpClient)
+                                    .addConverterFactory(GsonConverterFactory.create())
+                                    .build()
+                                    .create(DatadogStatusApi::class.java)
+                                    .getConfig()
+                                    .status().indicator
+                            } else if (service.usesPagerDutyApi) {
                                 val impacted = Retrofit.Builder()
                                     .baseUrl(service.baseUrl)
                                     .client(okHttpClient)
