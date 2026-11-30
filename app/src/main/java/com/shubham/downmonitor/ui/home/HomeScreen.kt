@@ -72,6 +72,13 @@ fun HomeScreen(
                     )
                 },
                 actions = {
+                    TextButton(onClick = {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://shubhamsugara22.github.io/DownMonitor/privacy-policy.html"))
+                        )
+                    }) {
+                        Text("Privacy")
+                    }
                     IconButton(onClick = { viewModel.fetchAllStatuses() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
