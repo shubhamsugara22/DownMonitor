@@ -55,6 +55,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<HomeUiState> = _uiState
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages = _messages.asSharedFlow()
+    private val okHttpClient = OkHttpClient.Builder()
+        .callTimeout(20, TimeUnit.SECONDS)
+        .build()
 
     init {
         fetchAllStatuses()
@@ -243,10 +246,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (it.service.id == serviceId) update(it) else it
         })
     }
-
-    private val okHttpClient = OkHttpClient.Builder()
-        .callTimeout(20, TimeUnit.SECONDS)
-        .build()
 
     private fun buildApi(baseUrl: String): StatusApi {
         return Retrofit.Builder()

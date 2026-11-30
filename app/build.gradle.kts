@@ -22,8 +22,8 @@ android {
         applicationId = "com.shubham.downmonitor"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 5
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -44,7 +44,7 @@ android {
             signingConfig = signingConfigs.getByName("release")
             proguardFiles("proguard-rules.pro")
             optimization {
-                enable = true
+                enable = false
             }
         }
     }
